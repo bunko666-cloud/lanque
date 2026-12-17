@@ -1,0 +1,6 @@
+comment = 'lanque: Taiwan business calendar, SLA working-time, and tstzrange set algebra for PostgreSQL 19'
+default_version = '@CARGO_VERSION@'
+module_pathname = '$libdir/lanque'
+relocatable = false
+superuser = true
+trusted = false

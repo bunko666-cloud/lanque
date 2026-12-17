@@ -1,0 +1,31 @@
+[package]
+name = "lanque"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "台灣藍鵲 (lanque) — Business calendar, SLA working-time, and tstzrange set-algebra extension for PostgreSQL 19"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "pgrx_embed_lanque"
+path = "src/bin/pgrx_embed.rs"
+
+[features]
+default = ["pg19"]
+pg19 = ["pgrx/pg19", "pgrx-tests/pg19"]
+pg_test = []
+
+[dependencies]
+pgrx = "0.19.5"
+chrono = "0.4"
+chrono-tz = "0.10"
+
+[dev-dependencies]
+pgrx-tests = "0.19.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
