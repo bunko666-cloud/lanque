@@ -96,6 +96,23 @@ SELECT lanque_range_gaps(
 );
 ```
 
+## Changes in 0.1.1: infinite date / timestamp inputs
+
+Since 0.1.1, scalar `date` / `timestamptz` arguments of `infinity` or `-infinity` raise an error
+(SQLSTATE `22008`, e.g. `lanque_next_business_day: infinite date is not supported (argument "d")`).
+The same applies to infinite dates inside `holidays` / `makeup_days` arrays. In 0.1.0 such inputs were
+treated as ordinary internal integers and could return overflowed or meaningless results, and
+`lanque_business_days_series(..., 'infinity')` could exhaust memory.
+
+Why an error: an infinite calendar date has no weekday and no business-day count, so any numeric answer
+would be arbitrary. PostgreSQL itself treats infinities as special values (e.g. `isfinite()`), and an
+explicit error is safer than a silently wrong result.
+
+Unbounded bounds in `tstzrange` arguments of the range functions remain supported, because there an
+infinite bound means "no bound".
+
+Upgrade from 0.1.0: `ALTER EXTENSION lanque UPDATE TO '0.1.1';`. See [CHANGELOG.md](CHANGELOG.md).
+
 ## Build & Install (PostgreSQL 19)
 
 ```bash

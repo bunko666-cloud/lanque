@@ -48,6 +48,67 @@ impl DateBuf {
     }
 }
 
+
+/// 0.1.1: ±infinity scalar `date` / `timestamptz` inputs are rejected with a clear error.
+/// In 0.1.0 they were treated as ordinary internal integers (i32::MIN/MAX, i64::MIN/MAX),
+/// which produced overflowed, wrapped or meaningless results, and made
+/// `lanque_business_days_series` enumerate billions of days when the upper bound was infinity.
+/// Unbounded *range* bounds of tstzrange (range functions) remain supported: there
+/// "infinite" means "no bound", which is well defined for range algebra.
+#[inline]
+fn reject_infinite_date(d: Option<Date>, fn_name: &str, arg: &str) {
+    if let Some(d) = d {
+        if !d.is_finite() {
+            ereport!(
+                PgLogLevel::ERROR,
+                PgSqlErrorCode::ERRCODE_DATETIME_FIELD_OVERFLOW,
+                format!("{fn_name}: infinite date is not supported (argument \"{arg}\")"),
+                "Pass a finite date instead of 'infinity' or '-infinity'."
+            );
+        }
+    }
+}
+
+#[inline]
+fn reject_infinite_date_array(a: &Option<Array<Date>>, fn_name: &str, arg: &str) {
+    if let Some(arr) = a {
+        for item in arr.iter().flatten() {
+            if !item.is_finite() {
+                ereport!(
+                    PgLogLevel::ERROR,
+                    PgSqlErrorCode::ERRCODE_DATETIME_FIELD_OVERFLOW,
+                    format!("{fn_name}: infinite date is not supported (argument \"{arg}\")"),
+                    "Remove 'infinity' or '-infinity' from the holiday/makeup-day array."
+                );
+            }
+        }
+    }
+}
+
+#[inline]
+fn reject_infinite_calendar_arrays(
+    holidays: &Option<Array<Date>>,
+    makeup_days: &Option<Array<Date>>,
+    fn_name: &str,
+) {
+    reject_infinite_date_array(holidays, fn_name, "holidays");
+    reject_infinite_date_array(makeup_days, fn_name, "makeup_days");
+}
+
+#[inline]
+fn reject_infinite_tstz(ts: Option<TimestampWithTimeZone>, fn_name: &str, arg: &str) {
+    if let Some(ts) = ts {
+        if !ts.is_finite() {
+            ereport!(
+                PgLogLevel::ERROR,
+                PgSqlErrorCode::ERRCODE_DATETIME_FIELD_OVERFLOW,
+                format!("{fn_name}: infinite timestamp is not supported (argument \"{arg}\")"),
+                "Pass a finite timestamp instead of 'infinity' or '-infinity'."
+            );
+        }
+    }
+}
+
 #[inline]
 fn pg_range_to_span(r: &Range<TimestampWithTimeZone>) -> Option<ranges::Span> {
     if r.is_empty() {
@@ -103,6 +164,8 @@ fn lanque_is_business_day(
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> bool {
+    reject_infinite_date(Some(d), "lanque_is_business_day", "d");
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_is_business_day");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
     calendar::is_business_day_pg(d.to_pg_epoch_days(), h.as_slice(), m.as_slice())
@@ -115,6 +178,8 @@ fn lanque_add_business_days(
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> Date {
+    reject_infinite_date(Some(d), "lanque_add_business_days", "d");
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_add_business_days");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
     let res = calendar::add_business_days_pg(d.to_pg_epoch_days(), n, h.as_slice(), m.as_slice());
@@ -128,6 +193,9 @@ fn lanque_business_days_between(
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> i32 {
+    reject_infinite_date(Some(start_d), "lanque_business_days_between", "start_d");
+    reject_infinite_date(Some(end_d), "lanque_business_days_between", "end_d");
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_business_days_between");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
     calendar::business_days_between_pg(
@@ -144,6 +212,8 @@ fn lanque_next_business_day(
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> Date {
+    reject_infinite_date(Some(d), "lanque_next_business_day", "d");
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_next_business_day");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
     let res = calendar::next_business_day_pg(d.to_pg_epoch_days(), h.as_slice(), m.as_slice());
@@ -157,6 +227,7 @@ fn lanque_month_end_business_day(
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> Date {
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_month_end_business_day");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
     let res = calendar::month_end_business_day_pg(year, month as u32, h.as_slice(), m.as_slice())
@@ -171,6 +242,9 @@ fn lanque_business_days_series(
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> SetOfIterator<'static, Date> {
+    reject_infinite_date(Some(start_d), "lanque_business_days_series", "start_d");
+    reject_infinite_date(Some(end_d), "lanque_business_days_series", "end_d");
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_business_days_series");
     let s = start_d.to_pg_epoch_days();
     let e = end_d.to_pg_epoch_days();
     let h = DateBuf::from_pg_array(holidays);
@@ -218,6 +292,9 @@ fn lanque_sla_minutes(
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     tz_name: default!(&str, "'Asia/Taipei'"),
 ) -> f64 {
+    reject_infinite_tstz(Some(start_ts), "lanque_sla_minutes", "start_ts");
+    reject_infinite_tstz(Some(end_ts), "lanque_sla_minutes", "end_ts");
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_sla_minutes");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
     calendar::sla_minutes_fast(
@@ -246,6 +323,8 @@ fn lanque_sla_add_minutes(
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     tz_name: default!(&str, "'Asia/Taipei'"),
 ) -> TimestampWithTimeZone {
+    reject_infinite_tstz(Some(start_ts), "lanque_sla_add_minutes", "start_ts");
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_sla_add_minutes");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
     let pg_us = calendar::sla_add_minutes_fast(
@@ -274,6 +353,8 @@ fn lanque_is_working_time(
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     tz_name: default!(&str, "'Asia/Taipei'"),
 ) -> bool {
+    reject_infinite_tstz(Some(ts), "lanque_is_working_time", "ts");
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_is_working_time");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
     calendar::is_working_time_fast(
@@ -302,6 +383,7 @@ fn lanque_sla_breach_minutes(
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     tz_name: default!(&str, "'Asia/Taipei'"),
 ) -> f64 {
+    reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_sla_breach_minutes");
     let used = lanque_sla_minutes(
         start_ts, end_ts, work_start, work_end, lunch_start, lunch_end,
         holidays, makeup_days, tz_name,

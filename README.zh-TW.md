@@ -35,6 +35,19 @@
 | Q3 區間合併與總秒數（2 萬列 × 12 區間） | **22.20** | 22.90 | **1.03×** | EXACT |
 | Q4 兩組區間重疊總秒數（2 萬列 × 12×12 區間） | **39.45** | 57.89 | **1.47×** | EXACT |
 
+## 0.1.1 變更：無限日期／時間戳輸入
+
+從 0.1.1 起，純量 `date` / `timestamptz` 參數若為 `infinity` 或 `-infinity`，會直接回報錯誤
+（SQLSTATE `22008`，例如 `lanque_next_business_day: infinite date is not supported (argument "d")`）。
+`holidays` / `makeup_days` 陣列中的無限日期也一樣。0.1.0 把這些值當成一般內部整數處理，可能回傳溢位或無意義的結果，
+`lanque_business_days_series(..., 'infinity')` 甚至可能耗盡記憶體。
+
+選擇報錯的理由：無限的日期沒有星期幾，也沒有營業日數，任何數值答案都是任意的；明確報錯比悄悄回傳錯誤結果安全。
+
+區間函式的 `tstzrange` 參數若是無界端點，仍然支援，因為在區間裡「無限」代表「沒有邊界」。
+
+從 0.1.0 升級：`ALTER EXTENSION lanque UPDATE TO '0.1.1';`。詳見 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 授權條款
 
 Apache License 2.0，詳見 [LICENSE](LICENSE)。
