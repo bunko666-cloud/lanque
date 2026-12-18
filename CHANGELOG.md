@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.2 — 2026-12-18
+
+### Changed
+- NULL arguments that are not allowed now raise SQLSTATE `22004` (`null_value_not_allowed`) with the message
+  `<function_name>: argument "<param>" must not be NULL`, e.g. `lanque_is_business_day: argument "d" must not be NULL`.
+  Before 0.1.2 these non-STRICT functions raised SQLSTATE `XX000` with the message `argument N must not be null`.
+- Affected: `lanque_is_business_day` (`d`), `lanque_add_business_days` (`d`, `n`),
+  `lanque_business_days_between` (`start_d`, `end_d`), `lanque_next_business_day` (`d`),
+  `lanque_month_end_business_day` (`year`, `month`), `lanque_business_days_series` (`start_d`, `end_d`),
+  and the SLA functions `lanque_sla_minutes`, `lanque_sla_add_minutes`, `lanque_is_working_time`,
+  `lanque_sla_breach_minutes` (their timestamp, minute, working-hour and `tz_name` arguments).
+- Unchanged: NULL `holidays` / `makeup_days` are still treated as empty arrays, and the STRICT functions
+  (`lanque_tw_holidays`, `lanque_tw_makeup_days` and the five range functions) still return NULL for a NULL argument.
+- The NULL checks run in argument order and before the +/-infinity checks, as before.
+- The portable edition `lanque_portable` 0.1.2 uses the same SQLSTATE and messages.
+
+### Upgrade
+- `ALTER EXTENSION lanque UPDATE TO '0.1.2';` (no SQL objects change; install the 0.1.2 library first).
+- Regression cases: [`examples/regression_null_arguments.sql`](examples/regression_null_arguments.sql).
+
 ## 0.1.1 — 2026-12-18
 
 ### Changed

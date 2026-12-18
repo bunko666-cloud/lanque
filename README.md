@@ -113,6 +113,22 @@ infinite bound means "no bound".
 
 Upgrade from 0.1.0: `ALTER EXTENSION lanque UPDATE TO '0.1.1';`. See [CHANGELOG.md](CHANGELOG.md).
 
+## Changes in 0.1.2: NULL argument errors
+
+Since 0.1.2, a NULL argument that is not allowed raises SQLSTATE `22004` (`null_value_not_allowed`) with the message
+`<function_name>: argument "<param>" must not be NULL`, for example:
+
+```sql
+SELECT lanque_is_business_day(NULL);
+-- ERROR:  lanque_is_business_day: argument "d" must not be NULL
+```
+
+Before 0.1.2 the error was `XX000: argument N must not be null`. NULL `holidays` / `makeup_days` are still treated
+as empty arrays, and STRICT functions (`lanque_tw_holidays`, `lanque_tw_makeup_days`, the range functions) still
+return NULL. The portable edition `lanque_portable` 0.1.2 reports the same SQLSTATE and message.
+
+Upgrade from 0.1.1: `ALTER EXTENSION lanque UPDATE TO '0.1.2';`. See [CHANGELOG.md](CHANGELOG.md).
+
 ## Build & Install (PostgreSQL 19)
 
 ```bash

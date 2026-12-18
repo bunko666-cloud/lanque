@@ -55,6 +55,25 @@ impl DateBuf {
 /// `lanque_business_days_series` enumerate billions of days when the upper bound was infinity.
 /// Unbounded *range* bounds of tstzrange (range functions) remain supported: there
 /// "infinite" means "no bound", which is well defined for range algebra.
+/// 0.1.2: a NULL argument that is not allowed raises SQLSTATE 22004 (null_value_not_allowed)
+/// with the message `<function_name>: argument "<param>" must not be NULL`.
+/// Before 0.1.2 pgrx raised XX000 "argument N must not be null" for these non-STRICT functions.
+/// Checks run in argument order, and before the +/-infinity checks, as pgrx did before
+/// (pgrx rejected NULL arguments before the function body ran).
+fn require_not_null<T>(v: Option<T>, fn_name: &str, arg: &str) -> T {
+    match v {
+        Some(x) => x,
+        None => {
+            ereport!(
+                PgLogLevel::ERROR,
+                PgSqlErrorCode::ERRCODE_NULL_VALUE_NOT_ALLOWED,
+                format!("{fn_name}: argument \"{arg}\" must not be NULL")
+            );
+            unreachable!("ereport!(ERROR) does not return")
+        }
+    }
+}
+
 #[inline]
 fn reject_infinite_date(d: Option<Date>, fn_name: &str, arg: &str) {
     if let Some(d) = d {
@@ -160,10 +179,11 @@ fn collect_spans(arr: Array<Range<TimestampWithTimeZone>>) -> Vec<ranges::Span> 
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_is_business_day(
-    d: Date,
+    d: Option<Date>,
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> bool {
+    let d = require_not_null(d, "lanque_is_business_day", "d");
     reject_infinite_date(Some(d), "lanque_is_business_day", "d");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_is_business_day");
     let h = DateBuf::from_pg_array(holidays);
@@ -173,11 +193,13 @@ fn lanque_is_business_day(
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_add_business_days(
-    d: Date,
-    n: i32,
+    d: Option<Date>,
+    n: Option<i32>,
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> Date {
+    let d = require_not_null(d, "lanque_add_business_days", "d");
+    let n = require_not_null(n, "lanque_add_business_days", "n");
     reject_infinite_date(Some(d), "lanque_add_business_days", "d");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_add_business_days");
     let h = DateBuf::from_pg_array(holidays);
@@ -188,11 +210,13 @@ fn lanque_add_business_days(
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_business_days_between(
-    start_d: Date,
-    end_d: Date,
+    start_d: Option<Date>,
+    end_d: Option<Date>,
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> i32 {
+    let start_d = require_not_null(start_d, "lanque_business_days_between", "start_d");
+    let end_d = require_not_null(end_d, "lanque_business_days_between", "end_d");
     reject_infinite_date(Some(start_d), "lanque_business_days_between", "start_d");
     reject_infinite_date(Some(end_d), "lanque_business_days_between", "end_d");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_business_days_between");
@@ -208,10 +232,11 @@ fn lanque_business_days_between(
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_next_business_day(
-    d: Date,
+    d: Option<Date>,
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> Date {
+    let d = require_not_null(d, "lanque_next_business_day", "d");
     reject_infinite_date(Some(d), "lanque_next_business_day", "d");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_next_business_day");
     let h = DateBuf::from_pg_array(holidays);
@@ -222,11 +247,13 @@ fn lanque_next_business_day(
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_month_end_business_day(
-    year: i32,
-    month: i32,
+    year: Option<i32>,
+    month: Option<i32>,
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> Date {
+    let year = require_not_null(year, "lanque_month_end_business_day", "year");
+    let month = require_not_null(month, "lanque_month_end_business_day", "month");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_month_end_business_day");
     let h = DateBuf::from_pg_array(holidays);
     let m = DateBuf::from_pg_array(makeup_days);
@@ -237,11 +264,13 @@ fn lanque_month_end_business_day(
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_business_days_series(
-    start_d: Date,
-    end_d: Date,
+    start_d: Option<Date>,
+    end_d: Option<Date>,
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
 ) -> SetOfIterator<'static, Date> {
+    let start_d = require_not_null(start_d, "lanque_business_days_series", "start_d");
+    let end_d = require_not_null(end_d, "lanque_business_days_series", "end_d");
     reject_infinite_date(Some(start_d), "lanque_business_days_series", "start_d");
     reject_infinite_date(Some(end_d), "lanque_business_days_series", "end_d");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_business_days_series");
@@ -282,16 +311,23 @@ fn lanque_tw_makeup_days(year: i32) -> Vec<Date> {
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_sla_minutes(
-    start_ts: TimestampWithTimeZone,
-    end_ts: TimestampWithTimeZone,
-    work_start: default!(Time, "'09:00:00'::time"),
-    work_end: default!(Time, "'18:00:00'::time"),
-    lunch_start: default!(Time, "'12:00:00'::time"),
-    lunch_end: default!(Time, "'13:00:00'::time"),
+    start_ts: Option<TimestampWithTimeZone>,
+    end_ts: Option<TimestampWithTimeZone>,
+    work_start: default!(Option<Time>, "'09:00:00'::time"),
+    work_end: default!(Option<Time>, "'18:00:00'::time"),
+    lunch_start: default!(Option<Time>, "'12:00:00'::time"),
+    lunch_end: default!(Option<Time>, "'13:00:00'::time"),
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
-    tz_name: default!(&str, "'Asia/Taipei'"),
+    tz_name: default!(Option<String>, "'Asia/Taipei'"),
 ) -> f64 {
+    let start_ts = require_not_null(start_ts, "lanque_sla_minutes", "start_ts");
+    let end_ts = require_not_null(end_ts, "lanque_sla_minutes", "end_ts");
+    let work_start = require_not_null(work_start, "lanque_sla_minutes", "work_start");
+    let work_end = require_not_null(work_end, "lanque_sla_minutes", "work_end");
+    let lunch_start = require_not_null(lunch_start, "lanque_sla_minutes", "lunch_start");
+    let lunch_end = require_not_null(lunch_end, "lanque_sla_minutes", "lunch_end");
+    let tz_name = require_not_null(tz_name, "lanque_sla_minutes", "tz_name");
     reject_infinite_tstz(Some(start_ts), "lanque_sla_minutes", "start_ts");
     reject_infinite_tstz(Some(end_ts), "lanque_sla_minutes", "end_ts");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_sla_minutes");
@@ -306,23 +342,30 @@ fn lanque_sla_minutes(
         calendar::pg_time_to_micros(lunch_end),
         h.as_slice(),
         m.as_slice(),
-        tz_name,
+        &tz_name,
     )
     .unwrap_or_else(|e| error!("{}", e))
 }
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_sla_add_minutes(
-    start_ts: TimestampWithTimeZone,
-    add_minutes: f64,
-    work_start: default!(Time, "'09:00:00'::time"),
-    work_end: default!(Time, "'18:00:00'::time"),
-    lunch_start: default!(Time, "'12:00:00'::time"),
-    lunch_end: default!(Time, "'13:00:00'::time"),
+    start_ts: Option<TimestampWithTimeZone>,
+    add_minutes: Option<f64>,
+    work_start: default!(Option<Time>, "'09:00:00'::time"),
+    work_end: default!(Option<Time>, "'18:00:00'::time"),
+    lunch_start: default!(Option<Time>, "'12:00:00'::time"),
+    lunch_end: default!(Option<Time>, "'13:00:00'::time"),
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
-    tz_name: default!(&str, "'Asia/Taipei'"),
+    tz_name: default!(Option<String>, "'Asia/Taipei'"),
 ) -> TimestampWithTimeZone {
+    let start_ts = require_not_null(start_ts, "lanque_sla_add_minutes", "start_ts");
+    let add_minutes = require_not_null(add_minutes, "lanque_sla_add_minutes", "add_minutes");
+    let work_start = require_not_null(work_start, "lanque_sla_add_minutes", "work_start");
+    let work_end = require_not_null(work_end, "lanque_sla_add_minutes", "work_end");
+    let lunch_start = require_not_null(lunch_start, "lanque_sla_add_minutes", "lunch_start");
+    let lunch_end = require_not_null(lunch_end, "lanque_sla_add_minutes", "lunch_end");
+    let tz_name = require_not_null(tz_name, "lanque_sla_add_minutes", "tz_name");
     reject_infinite_tstz(Some(start_ts), "lanque_sla_add_minutes", "start_ts");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_sla_add_minutes");
     let h = DateBuf::from_pg_array(holidays);
@@ -336,7 +379,7 @@ fn lanque_sla_add_minutes(
         calendar::pg_time_to_micros(lunch_end),
         h.as_slice(),
         m.as_slice(),
-        tz_name,
+        &tz_name,
     )
     .unwrap_or_else(|e| error!("{}", e));
     TimestampWithTimeZone::try_from(pg_us).expect("valid tstz")
@@ -344,15 +387,21 @@ fn lanque_sla_add_minutes(
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_is_working_time(
-    ts: TimestampWithTimeZone,
-    work_start: default!(Time, "'09:00:00'::time"),
-    work_end: default!(Time, "'18:00:00'::time"),
-    lunch_start: default!(Time, "'12:00:00'::time"),
-    lunch_end: default!(Time, "'13:00:00'::time"),
+    ts: Option<TimestampWithTimeZone>,
+    work_start: default!(Option<Time>, "'09:00:00'::time"),
+    work_end: default!(Option<Time>, "'18:00:00'::time"),
+    lunch_start: default!(Option<Time>, "'12:00:00'::time"),
+    lunch_end: default!(Option<Time>, "'13:00:00'::time"),
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
-    tz_name: default!(&str, "'Asia/Taipei'"),
+    tz_name: default!(Option<String>, "'Asia/Taipei'"),
 ) -> bool {
+    let ts = require_not_null(ts, "lanque_is_working_time", "ts");
+    let work_start = require_not_null(work_start, "lanque_is_working_time", "work_start");
+    let work_end = require_not_null(work_end, "lanque_is_working_time", "work_end");
+    let lunch_start = require_not_null(lunch_start, "lanque_is_working_time", "lunch_start");
+    let lunch_end = require_not_null(lunch_end, "lanque_is_working_time", "lunch_end");
+    let tz_name = require_not_null(tz_name, "lanque_is_working_time", "tz_name");
     reject_infinite_tstz(Some(ts), "lanque_is_working_time", "ts");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_is_working_time");
     let h = DateBuf::from_pg_array(holidays);
@@ -365,28 +414,36 @@ fn lanque_is_working_time(
         calendar::pg_time_to_micros(lunch_end),
         h.as_slice(),
         m.as_slice(),
-        tz_name,
+        &tz_name,
     )
     .unwrap_or_else(|e| error!("{}", e))
 }
 
 #[pg_extern(immutable, parallel_safe)]
 fn lanque_sla_breach_minutes(
-    start_ts: TimestampWithTimeZone,
-    end_ts: TimestampWithTimeZone,
-    target_minutes: f64,
-    work_start: default!(Time, "'09:00:00'::time"),
-    work_end: default!(Time, "'18:00:00'::time"),
-    lunch_start: default!(Time, "'12:00:00'::time"),
-    lunch_end: default!(Time, "'13:00:00'::time"),
+    start_ts: Option<TimestampWithTimeZone>,
+    end_ts: Option<TimestampWithTimeZone>,
+    target_minutes: Option<f64>,
+    work_start: default!(Option<Time>, "'09:00:00'::time"),
+    work_end: default!(Option<Time>, "'18:00:00'::time"),
+    lunch_start: default!(Option<Time>, "'12:00:00'::time"),
+    lunch_end: default!(Option<Time>, "'13:00:00'::time"),
     holidays: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
     makeup_days: default!(Option<Array<Date>>, "ARRAY[]::date[]"),
-    tz_name: default!(&str, "'Asia/Taipei'"),
+    tz_name: default!(Option<String>, "'Asia/Taipei'"),
 ) -> f64 {
+    let start_ts = require_not_null(start_ts, "lanque_sla_breach_minutes", "start_ts");
+    let end_ts = require_not_null(end_ts, "lanque_sla_breach_minutes", "end_ts");
+    let target_minutes = require_not_null(target_minutes, "lanque_sla_breach_minutes", "target_minutes");
+    let work_start = require_not_null(work_start, "lanque_sla_breach_minutes", "work_start");
+    let work_end = require_not_null(work_end, "lanque_sla_breach_minutes", "work_end");
+    let lunch_start = require_not_null(lunch_start, "lanque_sla_breach_minutes", "lunch_start");
+    let lunch_end = require_not_null(lunch_end, "lanque_sla_breach_minutes", "lunch_end");
+    let tz_name = require_not_null(tz_name, "lanque_sla_breach_minutes", "tz_name");
     reject_infinite_calendar_arrays(&holidays, &makeup_days, "lanque_sla_breach_minutes");
     let used = lanque_sla_minutes(
-        start_ts, end_ts, work_start, work_end, lunch_start, lunch_end,
-        holidays, makeup_days, tz_name,
+        Some(start_ts), Some(end_ts), Some(work_start), Some(work_end), Some(lunch_start), Some(lunch_end),
+        holidays, makeup_days, Some(tz_name),
     );
     (used - target_minutes).max(0.0)
 }

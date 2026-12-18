@@ -48,6 +48,22 @@
 
 從 0.1.0 升級：`ALTER EXTENSION lanque UPDATE TO '0.1.1';`。詳見 [CHANGELOG.md](CHANGELOG.md)。
 
+## 0.1.2 變更：NULL 參數的錯誤
+
+從 0.1.2 起，不允許為 NULL 的參數若傳入 NULL，會回報 SQLSTATE `22004`（`null_value_not_allowed`），
+訊息格式為 `<函式名稱>: argument "<參數名稱>" must not be NULL`，例如：
+
+```sql
+SELECT lanque_is_business_day(NULL);
+-- ERROR:  lanque_is_business_day: argument "d" must not be NULL
+```
+
+0.1.2 之前的錯誤是 `XX000: argument N must not be null`。`holidays` / `makeup_days` 傳 NULL 仍視為空陣列；
+STRICT 函式（`lanque_tw_holidays`、`lanque_tw_makeup_days`、區間函式）傳 NULL 仍回傳 NULL。
+可攜版 `lanque_portable` 0.1.2 回報相同的 SQLSTATE 與訊息。
+
+從 0.1.1 升級：`ALTER EXTENSION lanque UPDATE TO '0.1.2';`。詳見 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 授權條款
 
 Apache License 2.0，詳見 [LICENSE](LICENSE)。
