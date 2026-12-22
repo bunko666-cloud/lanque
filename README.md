@@ -16,9 +16,9 @@
 
 ---
 
-**`lanque`** (*Urocissa caerulea*, Taiwan Blue Magpie) is a zero-SPI, `IMMUTABLE PARALLEL SAFE` PostgreSQL 19 extension written in Rust (`pgrx 0.19.5`). It replaces fragile `generate_series` calendar loops and nested `tstzmultirange` subqueries with 17 pure-Rust functions for **business calendars** (including built-in Taiwan 2024–2027 national holidays and Saturday makeup workdays), **SLA working-time arithmetic** (with configurable business hours, lunch breaks, and IANA timezones), and **`tstzrange[]` sweep-line set algebra**.
+**`lanque`** (*Urocissa caerulea*, Taiwan Blue Magpie) is a zero-SPI, `IMMUTABLE PARALLEL SAFE` PostgreSQL 19 extension written in Rust (`pgrx 0.19.5`). It replaces fragile `generate_series` calendar loops and nested `tstzmultirange` subqueries with 18 pure-Rust functions for **business calendars** (including built-in Taiwan 2024–2027 national holidays and Saturday makeup workdays), **SLA working-time arithmetic** (with configurable business hours, lunch breaks, and IANA timezones), and **`tstzrange[]` sweep-line set algebra**.
 
-## Features (17 `IMMUTABLE PARALLEL SAFE` Functions)
+## Features (18 `IMMUTABLE PARALLEL SAFE` Functions)
 
 ### 1. Business Calendar (8 functions)
 | Function | Description |
@@ -143,3 +143,24 @@ See [CONTRIBUTORS.md](CONTRIBUTORS.md).
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
+
+
+## 0.2.0: RFC 5545 RRULE date expansion
+
+`lanque_rrule_expand(dtstart date, rrule text, window_end date DEFAULT NULL, max_results integer DEFAULT 1000) -> date[]`
+
+Expands a calendar-date recurrence rule. Supported parts: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`), `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `WKST`. A leading `RRULE:` is accepted.
+
+If the rule has neither `COUNT` nor `UNTIL`, `window_end` is required, so an unbounded rule cannot enumerate forever. `max_results` is between 1 and 10000.
+
+```sql
+SELECT lanque_rrule_expand(DATE '2026-01-05', 'FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4');
+-- {2026-01-05,2026-01-07,2026-01-12,2026-01-14}
+
+SELECT lanque_rrule_expand(DATE '2026-01-31', 'FREQ=MONTHLY;BYMONTHDAY=-1;COUNT=3');
+-- {2026-01-31,2026-02-28,2026-03-31}
+```
+
+Invalid rules raise SQLSTATE `22023`. A NULL `dtstart` or `rrule` raises SQLSTATE `22004`. The function is `IMMUTABLE PARALLEL SAFE`; it is not `STRICT`, because a NULL `window_end` means "no window".
+
+Upgrade from 0.1.2: install the 0.2.0 library, then `ALTER EXTENSION lanque UPDATE TO '0.2.0';`.

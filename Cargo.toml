@@ -1,6 +1,6 @@
 [package]
 name = "lanque"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "台灣藍鵲 (lanque) — Business calendar, SLA working-time, and tstzrange set-algebra extension for PostgreSQL 19"

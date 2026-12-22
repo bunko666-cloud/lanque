@@ -43,3 +43,15 @@
 
 ## 0.1.0
 - Initial release.
+
+## 0.2.0 — 2026-12-22
+
+### Added
+- `lanque_rrule_expand(dtstart date, rrule text, window_end date DEFAULT NULL, max_results integer DEFAULT 1000)` expands an RFC 5545 RRULE on calendar dates.
+- Supported parts: `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`), `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH`, `WKST`.
+- A rule with neither `COUNT` nor `UNTIL` requires `window_end`.
+- Invalid rules raise SQLSTATE `22023`. NULL `dtstart` or `rrule` raises SQLSTATE `22004`.
+
+### Upgrade
+- Install the 0.2.0 library, then `ALTER EXTENSION lanque UPDATE TO '0.2.0';`.
+- Upgrade script: [`lanque--0.1.2--0.2.0.sql`](lanque--0.1.2--0.2.0.sql).

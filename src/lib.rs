@@ -1,5 +1,6 @@
 mod calendar;
 mod ranges;
+mod rrule;
 
 use pgrx::datum::{Array, Date, Range, RangeBound, Time, TimestampWithTimeZone};
 use pgrx::prelude::*;
@@ -497,4 +498,36 @@ fn lanque_range_overlap_seconds(
     b: Array<Range<TimestampWithTimeZone>>,
 ) -> f64 {
     ranges::overlap_seconds(collect_spans(a), collect_spans(b))
+}
+
+// =========================================================================
+// 0.2.0: RFC 5545 RRULE date expansion
+// =========================================================================
+
+#[pg_extern(immutable, parallel_safe)]
+fn lanque_rrule_expand(
+    dtstart: Option<Date>,
+    rrule: Option<String>,
+    window_end: default!(Option<Date>, "NULL"),
+    max_results: default!(i32, "1000"),
+) -> Vec<Date> {
+    let dtstart = require_not_null(dtstart, "lanque_rrule_expand", "dtstart");
+    let rrule = require_not_null(rrule, "lanque_rrule_expand", "rrule");
+    reject_infinite_date(Some(dtstart), "lanque_rrule_expand", "dtstart");
+    reject_infinite_date(window_end, "lanque_rrule_expand", "window_end");
+    let end = window_end.map(|d| d.to_pg_epoch_days());
+    match rrule::expand(dtstart.to_pg_epoch_days(), &rrule, end, max_results) {
+        Ok(days) => days
+            .into_iter()
+            .map(|d| unsafe { Date::from_pg_epoch_days(d) })
+            .collect(),
+        Err(msg) => {
+            ereport!(
+                PgLogLevel::ERROR,
+                PgSqlErrorCode::ERRCODE_INVALID_PARAMETER_VALUE,
+                msg
+            );
+            unreachable!("ereport!(ERROR) does not return")
+        }
+    }
 }
